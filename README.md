@@ -1,53 +1,119 @@
-# Project 5: Multi-Step Order Support Agent (Capstone)
+# Multi-Step Order Support Agent
 
-## 📌 Project Overview
-This is your final capstone project! You will synthesize everything you have learned (structured output schemas, deterministic business overrides, tool integrations, databases, and document retrieval) into a unified, production-grade **Multi-Step Order Support Agent**.
+> A Python-based AI agent that investigates e-commerce order inquiries using structured tool calling, relational order records, simulated logistics events, and retrieval-augmented policy information. The system produces validated responses and can create support escalation tickets when required.
+>
+> Built with PydanticAI, SQLite, ChromaDB, Streamlit, and Docker. Demonstrated using synthetic order and logistics data.
 
-The agent acts as a customer support assistant. When a user asks an order-related question (e.g., "Where is my order?", "Can I cancel it?", "Why is it delayed?"), the agent must extract the relevant identifiers, invoke database queries or delivery APIs, apply complex corporate logic, retrieve policies if necessary, and output a structured response or escalate to a human.
+## Demo
 
----
+Run the Streamlit interface locally:
 
-## 🎯 Learning Objectives
-By completing this project, you will learn:
-1.  **Multi-Tool Execution Flows:** Orchestrating agents that call multiple sequential tools in a single execution loop.
-2.  **State Management & Multi-Source Data:** Combining data queried from relational SQL databases with facts retrieved from a knowledge base (RAG).
-3.  **Observability & Diagnostics:** Logging agent decision traces (which tools were called in what order and with what parameters).
-4.  **Complex Business Workflows:** Writing conditional rules checking order stages, return periods, shipping statuses, and customer priority levels.
-5.  **Graceful Escalation Chains:** Structuring the agent to write a support ticket to the DB automatically if manual intervention is required.
+```bash
+python -m streamlit run app.py
+```
 
----
+Open [http://localhost:8504](http://localhost:8504). The app includes sample prompts in its sidebar. There is no hosted demo URL configured in this repository.
 
-## ⚙️ Requirements & Technical Specifications
+The command-line interface is also available:
 
-### 1. The Output Schema Fields
-Your agent must respond to the customer using a structured model containing:
-*   **order_number** (str): The relevant order identifier extracted from the conversation (or a fallback if none).
-*   **current_status** (str): A short summary of the current status of the order (e.g., 'Shipped', 'Pending Payment', 'Cancelled').
-*   **explanation** (str): A polite, natural language explanation detailing what was found (e.g., including transit info, policies, etc.).
-*   **recommended_action** (str): Actionable next step for the customer or support team.
-*   **escalation_required** (bool): Flag indicating if a support ticket was created, or if human intervention is required.
+```bash
+python main.py
+```
 
-### 2. Mock Databases & API Integrations
-You must build and populate:
-*   **Database Tables (SQLite):**
-    *   `orders`: Contains order number, customer ID, payment status (Pending/Paid), order status (Processing/Shipped/Delivered), waybill number, and timestamps.
-    *   `support_tickets`: Tracks tickets created by the agent with fields for ticket ID, order number, reason, status, and creation timestamps.
-*   **Mock Logistics/Delivery API Function:**
-    *   A function to retrieve cargo tracking events, location updates, and estimated delivery dates using a waybill number.
-*   **Return Policy Knowledge (RAG):**
-    *   Integrate document retrieval from Project 4 to fetch return policies by category (e.g., "Electronics", "Clothing").
+Try questions such as:
 
-### 3. Concrete Business Rules to Enforce
-Your agent or tool pipeline must execute the following rules:
-*   **Cancellation Check:** An order can **only** be cancelled if its database status is `Processing` and payment status is `Pending`. If a user asks to cancel a shipped or paid order, explain the policy and set `escalation_required=True`.
-*   **Delay Policy:** If the delivery status shows the arrival is delayed by more than 3 days past the estimated delivery date, automatically call the tool to create a support ticket, notify the customer, and set `escalation_required=True`.
-*   **Ticket Creation:** If the agent cannot satisfy the request, it must run a tool to register a ticket in the database before returning the final response.
+- `Where is my order ORD-1003?` — looks up the shipped order and its simulated tracking events.
+- `Why is ORD-1004 delayed?` — looks up the delayed shipment and can create an escalation ticket.
+- `What is the return policy for ORD-1005?` — looks up the order category and retrieves the related policy.
 
----
+The agent returns a validated response with an order number, current status, explanation, recommended action, and escalation flag.
 
-## 💡 Multi-Step Workflow Example
-When a user asks: *"Where is my order ORD-1234? Can I cancel it?"*
-1.  **Step 1:** The Agent calls a tool to get order details which returns status `Shipped` and waybill `WB-987`.
-2.  **Step 2:** The Agent calls a tracking tool using the waybill number to check delivery status.
-3.  **Step 3:** The Agent applies business rules: Since the status is `Shipped`, it cannot be cancelled.
-4.  **Step 4:** The Agent compiles the findings and returns the structured response explaining where it is, stating cancellation is unavailable, and detailing next steps.
+## Architecture
+
+```mermaid
+flowchart LR
+    Customer --> UI["Streamlit UI or CLI"]
+    UI --> Agent["PydanticAI agent"]
+    Agent <--> Model["Anthropic Claude"]
+    Agent --> Tools["Async tools"]
+    Tools --> DB["SQLite: orders and tickets"]
+    Tools --> Tracking["Simulated logistics API"]
+    Tools --> Retriever["Return-policy retrieval"]
+    Retriever --> Chroma["ChromaDB"]
+    Retriever --> Embeddings["OpenAI embeddings"]
+    Agent --> Response["Validated AgentResponse"]
+    Response --> UI
+```
+
+At startup, the app validates that the required API key variables are present, initializes SQLite, and prepares the ChromaDB policy collection. When a customer asks about an order, the agent uses tools to look up order details, inspect simulated shipment events, retrieve policy text, or create a support ticket.
+
+## Setup
+
+### Requirements
+
+- Python 3.12
+- OpenAI API key for policy embeddings
+- Anthropic API key for the agent model
+- Docker and Docker Compose are optional for containerized use
+
+Clone the repository and create a virtual environment:
+
+```bash
+git clone https://github.com/Real-Oddy/multi-step-support-agent.git
+cd multi-step-support-agent
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+Create a `.env` file in the repository root and provide your own keys:
+
+```dotenv
+OPENAI_API_KEY=your_openai_api_key
+ANTHROPIC_API_KEY=your_anthropic_api_key
+```
+
+The `.env` file is ignored by Git. Keep real credentials out of source files and commits. Startup validation checks that both values are non-empty; the provider verifies whether the credentials are valid when a request is made.
+
+To run in Docker, create the same `.env` file and start the service:
+
+```bash
+docker compose up --build
+```
+
+The container serves Streamlit on port `8504`. Docker Compose persists the SQLite database, ChromaDB files, and logs in named volumes.
+
+## Example execution
+
+For the delayed sample order, enter:
+
+```text
+Why is ORD-1004 delayed?
+```
+
+The agent looks up `ORD-1004`, checks its waybill against the simulated tracking service, applies the more-than-three-days delay rule, and creates a support ticket when escalation is required. The UI displays the structured response and indicates whether a ticket was raised.
+
+The other seeded scenarios include a processing order with pending payment (`ORD-1001`), a processing order that has already been paid (`ORD-1002`), an on-time shipment (`ORD-1003`), and a delivered order (`ORD-1005`). Sample dates are refreshed at application startup to keep the scenarios current.
+
+## Testing evidence
+
+Install the application and test dependencies, then run the suite:
+
+```bash
+python -m pip install -r requirements.txt -r requirements-test.txt
+python -m pytest -v tests/
+```
+
+The tests cover API key validation, startup orchestration, response models, SQLite orders and tickets, simulated tracking and delay logic, agent tool traces, tool formatting, and RAG initialization and retrieval. Provider calls are mocked in tests; fake key values are used where configuration is tested, so test runs do not need real API credentials.
+
+GitHub Actions runs this command on pushes and pull requests. Its Docker build job depends on the test job and runs only after tests pass. Check the repository’s latest Actions run for the current pass/fail result.
+
+## Engineering limitations
+
+- Order records, shipment events, and policy content are synthetic examples; there is no connection to a real commerce database or carrier.
+- The agent can evaluate cancellation eligibility and explain the policy, but the project does not include a tool that changes an order’s cancellation status.
+- Escalation tickets are stored in the local SQLite database. The project does not connect them to an external support platform.
+- The policy collection uses local ChromaDB persistence and OpenAI embeddings. The agent uses Anthropic, so running the application requires both provider credentials.
+- Startup checks that keys are present, not that they are valid. Provider errors can still occur during embedding or inference.
+- Authentication, authorization, rate limiting, and production-scale database operations are outside this demo’s scope.
