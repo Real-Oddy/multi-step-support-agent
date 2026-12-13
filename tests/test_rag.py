@@ -54,6 +54,7 @@ class InitRAGTests(unittest.IsolatedAsyncioTestCase):
         create_chroma.assert_called_once_with(path=str(rag.CHROMA_PATH))
         client.get_or_create_collection.assert_called_once_with(
             name=rag.COLLECTION_NAME,
+            embedding_function=None,
             metadata={"hnsw:space": "cosine"},
         )
         embeddings.create.assert_awaited_once_with(
