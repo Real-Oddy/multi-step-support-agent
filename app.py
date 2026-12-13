@@ -18,6 +18,8 @@ import asyncio
 from datetime import datetime
 from pathlib import Path
 
+from loguru import logger
+from pydantic_ai.exceptions import UsageLimitExceeded
 import streamlit as st
 from dotenv import load_dotenv
 
@@ -192,6 +194,7 @@ def _render_chat() -> None:
     user_input = st.chat_input(
         "Ask about your order...",
         key="chat_input",
+        max_chars=2000,
     ) or prefill
 
     if not user_input:
@@ -207,8 +210,23 @@ def _render_chat() -> None:
         with st.spinner("Looking into your order..."):
             try:
                 response: AgentResponse = asyncio.run(ask(user_input))
+            except UsageLimitExceeded:
+                logger.warning("Agent execution limit reached.")
+                st.warning(
+                    "This request exceeded our processing limits. "
+                    "Please try a shorter or more specific question."
+                )
+                return
             except Exception as exc:
-                st.error(f"Something went wrong: {exc}", icon="🚨")
+                logger.error(
+                    f"Agent execution failed | "
+                    f"error_type={type(exc).__name__}"
+                )
+                st.error(
+                    "We couldn't complete your request. "
+                    "Please try again later.",
+                    icon="🚨",
+                )
                 return
 
         _render_response_card(response)

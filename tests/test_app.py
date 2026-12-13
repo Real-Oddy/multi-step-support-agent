@@ -6,6 +6,8 @@ from contextlib import nullcontext
 from types import ModuleType
 from unittest.mock import Mock, patch
 
+from pydantic_ai.exceptions import UsageLimitExceeded
+
 from models import AgentResponse
 
 
@@ -62,6 +64,7 @@ class FakeStreamlit:
         self.spinner = Mock(side_effect=lambda *_args, **_kwargs: nullcontext())
         self.markdown = Mock()
         self.error = Mock()
+        self.warning = Mock()
 
     def __getattr__(self, name: str):
         if name == "chat_input":
@@ -157,7 +160,7 @@ class RenderChatTests(unittest.TestCase):
         self.assertIs(streamlit.session_state.messages[1]["response"], response)
         render_card.assert_called_once_with(response)
 
-    def test_shows_agent_exception_without_incrementing_stats(self) -> None:
+    def test_hides_agent_exception_without_incrementing_stats(self) -> None:
         streamlit = FakeStreamlit(chat_input="Where is ORD-1234?")
         streamlit.session_state.update(messages=[], query_count=0, escalation_count=0)
 
@@ -172,7 +175,36 @@ class RenderChatTests(unittest.TestCase):
             support_app._render_chat()
 
         streamlit.error.assert_called_once()
-        self.assertIn("agent offline", streamlit.error.call_args.args[0])
+        self.assertEqual(
+            streamlit.error.call_args.args[0],
+            "We couldn't complete your request. Please try again later.",
+        )
+        self.assertNotIn(
+            "agent offline",
+            streamlit.error.call_args.args[0],
+        )
+        self.assertEqual(streamlit.session_state.query_count, 0)
+        self.assertEqual(streamlit.session_state.escalation_count, 0)
+
+    def test_shows_safe_message_when_usage_limit_is_exceeded(self) -> None:
+        streamlit = FakeStreamlit(chat_input="Where is ORD-1234?")
+        streamlit.session_state.update(messages=[], query_count=0, escalation_count=0)
+
+        def fail_run(coroutine):
+            coroutine.close()
+            raise UsageLimitExceeded("sensitive provider usage details")
+
+        with (
+            patch.object(support_app, "st", streamlit),
+            patch.object(support_app.asyncio, "run", side_effect=fail_run),
+        ):
+            support_app._render_chat()
+
+        streamlit.warning.assert_called_once_with(
+            "This request exceeded our processing limits. "
+            "Please try a shorter or more specific question."
+        )
+        streamlit.error.assert_not_called()
         self.assertEqual(streamlit.session_state.query_count, 0)
         self.assertEqual(streamlit.session_state.escalation_count, 0)
 

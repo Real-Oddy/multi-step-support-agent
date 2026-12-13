@@ -6,6 +6,8 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 from unittest.async_case import IsolatedAsyncioTestCase
 
+import pydantic_ai.usage as _real_usage
+
 from models import AgentResponse
 
 
@@ -24,7 +26,7 @@ class _FakeAgent:
     def __init__(self, **configuration) -> None:
         self.configuration = configuration
 
-    async def run(self, _user_message: str):
+    async def run(self, _user_message: str, **kwargs):
         raise NotImplementedError
 
 
@@ -63,6 +65,7 @@ with (
             "pydantic_ai.messages": _messages,
             "pydantic_ai.models": _models,
             "pydantic_ai.models.anthropic": _anthropic,
+            "pydantic_ai.usage": _real_usage,
             "tools": _tools_stub,
         },
     )
@@ -113,7 +116,11 @@ class AskTests(IsolatedAsyncioTestCase):
             actual = await support_agent.ask("Where is ORD-1234?")
 
         self.assertIs(actual, response)
-        run.assert_awaited_once_with("Where is ORD-1234?")
+        run.assert_awaited_once_with(
+            "Where is ORD-1234?",
+            usage_limits=support_agent._USAGE_LIMITS,
+            model_settings={"max_tokens": 800},
+        )
 
     async def test_passes_tool_history_to_trace_logger(self) -> None:
         response = AgentResponse(

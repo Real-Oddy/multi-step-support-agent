@@ -31,3 +31,15 @@ build/
 # OS artefacts
 .DS_Store
 Thumbs.db
+
+# Runtime database files
+**/support_agent.db
+**/support_agent.db-*
+
+# Additional secret files
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Testing cache
+.pytest_cache/

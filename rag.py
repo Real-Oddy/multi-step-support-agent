@@ -159,6 +159,7 @@ async def init_rag() -> None:
     chroma_client = chromadb.PersistentClient(path=str(CHROMA_PATH))
     _collection = chroma_client.get_or_create_collection(
         name=COLLECTION_NAME,
+        embedding_function=None,
         metadata={"hnsw:space": "cosine"},  # cosine similarity — standard for text
     )
 
