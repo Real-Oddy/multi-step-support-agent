@@ -15,6 +15,7 @@ Exposes:
 from __future__ import annotations
 
 import os
+from decimal import Decimal
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -22,6 +23,7 @@ from loguru import logger
 from pydantic_ai import Agent
 from pydantic_ai.messages import NativeToolCallPart, ToolCallPart
 from pydantic_ai.models.anthropic import AnthropicModel
+from pydantic_ai.usage import UsageLimits
 
 from models import AgentResponse
 from tools import (
@@ -45,6 +47,16 @@ _SYSTEM_PROMPT: str = (_PROMPTS_DIR / "system_prompt.md").read_text(encoding="ut
 # Model is configurable via .env so you can swap models without code changes.
 # Defaults to claude-haiku-4-5 — fast and cost-efficient for tool-use workflows.
 _MODEL_NAME: str = os.getenv("ANTHROPIC_MODEL", "claude-haiku-4-5")
+
+_MAX_MESSAGE_LENGTH = 2000
+_USAGE_LIMITS = UsageLimits(
+    request_limit=8,
+    tool_calls_limit=6,
+    input_tokens_limit=10_000,
+    output_tokens_limit=2_000,
+    total_tokens_limit=12_000,
+    cost_limit=Decimal("0.02"),
+)
 
 # ---------------------------------------------------------------------------
 # Agent
@@ -104,7 +116,16 @@ async def ask(user_message: str) -> AgentResponse:
     )
     logger.info(f"Agent run started | message='{preview}'")
 
-    result = await agent.run(user_message)
+    if len(user_message) > _MAX_MESSAGE_LENGTH:
+        raise ValueError("Message exceeds the permitted length.")
+
+    result = await agent.run(
+        user_message,
+        usage_limits=_USAGE_LIMITS,
+        model_settings={
+            "max_tokens": 800,
+        },
+    )
 
     # --- Observability: log the full tool decision trace ---
     tool_trace = _extract_tool_trace(result.all_messages())
